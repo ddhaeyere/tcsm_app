@@ -94,12 +94,15 @@ export function RegistrationOverview({
   me,
   manage = false,
   registeredByNames,
+  paidAt,
 }: {
   event: ClubEvent;
   me: ClubMember | null;
   manage?: boolean;
   // Account names by profile id, for "door ..." under the name.
   registeredByNames?: Map<string, string>;
+  // When each registration was marked as paid, by registration id (manage only).
+  paidAt?: Map<string, string>;
 }) {
   const position = (list: Registration[]) => new Map(list.map((r, i) => [r.id, i + 1]));
   const tennis = sportLists(event, "tennis");
@@ -136,6 +139,7 @@ export function RegistrationOverview({
     registered_at: r.created_at,
     registered_by_name:
       manage && r.registered_by ? (registeredByNames?.get(r.registered_by) ?? null) : null,
+    paid_at: manage ? (paidAt?.get(r.id) ?? null) : null,
   }));
 
   const sportCount = (sport: Sport, lists: { players: Registration[]; reserves: Registration[] }) => {
