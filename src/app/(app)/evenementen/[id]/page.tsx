@@ -65,7 +65,17 @@ export default async function EventPage({
   const matches = (matchRows ?? []) as PlanningMatch[];
   const organiser = isOrganiser(profile);
   const showPlanningTab = organiser || planning?.released_at != null;
-  const activeTab = tab === "planning" && showPlanningTab ? "planning" : "inschrijven";
+  // Once the planning is released it is what most members come for, so it
+  // opens first. Before that (organisers only) registrations stay the default.
+  const defaultTab = planning?.released_at != null ? "planning" : "inschrijven";
+  const activeTab =
+    tab === "planning" && showPlanningTab
+      ? "planning"
+      : tab === "inschrijven"
+        ? "inschrijven"
+        : defaultTab;
+  const tabHref = (key: "planning" | "inschrijven") =>
+    key === defaultTab ? `/evenementen/${id}` : `/evenementen/${id}?tab=${key}`;
 
   const event = data as unknown as ClubEvent;
   const members = (memberRows ?? []) as ClubMember[];
@@ -131,13 +141,13 @@ export default async function EventPage({
         <nav className="mb-4 flex gap-1 rounded-xl bg-stone-100 p-1" aria-label="Onderdelen">
           {(
             [
-              ["inschrijven", "Inschrijven", `/evenementen/${event.id}`],
-              ["planning", "Planning", `/evenementen/${event.id}?tab=planning`],
+              ["planning", "Planning"],
+              ["inschrijven", "Inschrijven"],
             ] as const
-          ).map(([key, label, href]) => (
+          ).map(([key, label]) => (
             <Link
               key={key}
-              href={href}
+              href={tabHref(key)}
               scroll={false}
               aria-current={activeTab === key ? "page" : undefined}
               className={`flex-1 rounded-lg px-3 py-2 text-center text-sm font-semibold ${
