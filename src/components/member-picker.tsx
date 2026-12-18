@@ -14,7 +14,7 @@ export interface MemberOption {
 }
 
 // Lowercase and without accents, so "e" finds "é" and "Ç" finds "c".
-const normalise = (s: string) =>
+export const normalise = (s: string) =>
   s
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
@@ -25,7 +25,10 @@ const normalise = (s: string) =>
 // Every typed word has to match the start of a word in the first name or
 // family name ("jan pe" finds Jan Peeters, "pee" finds him too), or else
 // appear somewhere in the name ("vanden" finds "Van den Broeck").
-function score(option: MemberOption, query: string): number | null {
+export function score(
+  option: Pick<MemberOption, "first_name" | "last_name">,
+  query: string,
+): number | null {
   const words = query.split(/\s+/).filter(Boolean);
   if (words.length === 0) return 0;
   const first = normalise(option.first_name);
