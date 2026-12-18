@@ -34,7 +34,7 @@ export default async function EventPage({
   searchParams,
 }: PageProps<"/evenementen/[id]">) {
   const { id } = await params;
-  const { tab } = await searchParams;
+  const { tab, weergave } = await searchParams;
   const profile = await requireApprovedProfile();
   const me = await getCurrentMember();
   const supabase = await createClient();
@@ -56,7 +56,7 @@ export default async function EventPage({
         .maybeSingle(),
       supabase
         .from("planning_matches")
-        .select("slot, sport, court, side_a, side_b")
+        .select("slot, sport, court, side_a, side_b, score")
         .eq("event_id", id),
     ]);
   if (!data) notFound();
@@ -76,6 +76,16 @@ export default async function EventPage({
         : defaultTab;
   const tabHref = (key: "planning" | "inschrijven") =>
     key === defaultTab ? `/evenementen/${id}` : `/evenementen/${id}?tab=${key}`;
+  // Organisers switch the planning tab between placing players and filling
+  // in scores.
+  const scoring = organiser && weergave === "scores" && planning !== null;
+  const modeHref = (scores: boolean) => {
+    const query = new URLSearchParams();
+    if (defaultTab !== "planning") query.set("tab", "planning");
+    if (scores) query.set("weergave", "scores");
+    const q = query.toString();
+    return q ? `/evenementen/${id}?${q}` : `/evenementen/${id}`;
+  };
 
   const event = data as unknown as ClubEvent;
   const members = (memberRows ?? []) as ClubMember[];
@@ -182,7 +192,32 @@ export default async function EventPage({
               }))}
             />
           )}
-          {organiser ? (
+          {organiser && planning && (
+            <div className="flex items-center gap-2 text-sm">
+              <span className="text-stone-600">Weergave:</span>
+              {(
+                [
+                  [false, "Indelen"],
+                  [true, "Scores invullen"],
+                ] as const
+              ).map(([scores, label]) => (
+                <Link
+                  key={label}
+                  href={modeHref(scores)}
+                  scroll={false}
+                  aria-current={scoring === scores ? "page" : undefined}
+                  className={`rounded-full border px-3 py-1 font-semibold ${
+                    scoring === scores
+                      ? "border-club-700 bg-club-700 text-white"
+                      : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50"
+                  }`}
+                >
+                  {label}
+                </Link>
+              ))}
+            </div>
+          )}
+          {organiser && !scoring ? (
             <PlanningEditor
               eventId={event.id}
               planning={planning}
@@ -194,6 +229,8 @@ export default async function EventPage({
           ) : (
             planning && (
               <PlanningView
+                eventId={event.id}
+                scoreAll={organiser}
                 planning={planning}
                 matches={matches}
                 people={new Map(members.map((m) => [m.id, m]))}
