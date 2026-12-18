@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { RegisterCard, RegistrationOverview } from "@/components/event-registrations";
 import { PlanningEditor } from "@/components/planning-editor";
 import { PlanningView } from "@/components/planning-view";
+import { PlayerSearch } from "@/components/player-search";
 import {
   getCurrentMember,
   isOrganiser,
@@ -157,24 +158,40 @@ export default async function EventPage({
           {canRegister && <RegisterCard event={event} profile={profile} me={me} members={members} />}
           <RegistrationOverview event={event} me={me} />
         </div>
-      ) : organiser ? (
-        <PlanningEditor
-          eventId={event.id}
-          planning={planning}
-          matches={matches}
-          players={plannablePlayers(event)}
-          sports={SPORTS.filter((s) => offersSport(event, s))}
-          defaultStart={eventStartTime(event.starts_at)}
-        />
       ) : (
-        planning && (
-          <PlanningView
-            planning={planning}
-            matches={matches}
-            people={new Map(members.map((m) => [m.id, m]))}
-            myMemberId={me?.id ?? null}
-          />
-        )
+        <div className="space-y-4">
+          {planning && matches.length > 0 && (
+            <PlayerSearch
+              planning={planning}
+              matches={matches}
+              people={members.map(({ id, full_name, first_name, last_name }) => ({
+                id,
+                full_name,
+                first_name,
+                last_name,
+              }))}
+            />
+          )}
+          {organiser ? (
+            <PlanningEditor
+              eventId={event.id}
+              planning={planning}
+              matches={matches}
+              players={plannablePlayers(event)}
+              sports={SPORTS.filter((s) => offersSport(event, s))}
+              defaultStart={eventStartTime(event.starts_at)}
+            />
+          ) : (
+            planning && (
+              <PlanningView
+                planning={planning}
+                matches={matches}
+                people={new Map(members.map((m) => [m.id, m]))}
+                myMemberId={me?.id ?? null}
+              />
+            )
+          )}
+        </div>
       )}
     </>
   );
