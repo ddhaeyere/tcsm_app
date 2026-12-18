@@ -1,11 +1,15 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { adminDeleteRegistration, adminUpdateRegistration } from "@/app/actions/registrations";
+import {
+  adminDeleteRegistration,
+  adminSetRegistrationPaid,
+  adminUpdateRegistration,
+} from "@/app/actions/registrations";
 import { formatDateTime, formatShortDateTime } from "@/lib/format";
 
 type Part = "tennis" | "padel" | "eats";
-type SortKey = "name" | "date" | Part;
+type SortKey = "name" | "date" | "paid" | Part;
 
 export interface TableRegistration {
   id: string;
@@ -25,6 +29,9 @@ export interface TableRegistration {
   registered_at: string;
   // Only filled in for organisers.
   registered_by_name: string | null;
+  // When an organiser marked the registration as paid; null when not paid
+  // (and always null for members).
+  paid_at: string | null;
 }
 
 export interface TablePart {
@@ -37,7 +44,7 @@ export interface TablePart {
 // Everyone registered for an event in one table: sortable by name or per
 // part (in order of registration) or by date of registration, with a search on name. Organisers also
 // get a pencil to change the parts and a bin to remove the registration;
-// both ask to confirm.
+// both ask to confirm, and a checkbox to mark who paid.
 export function RegistrationTable({
   eventId,
   registrations,
@@ -54,6 +61,17 @@ export function RegistrationTable({
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "name", desc: false });
+  // Paid status as shown, updated right away when an organiser ticks a box.
+  const [paid, setPaid] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(registrations.map((r) => [r.id, r.paid_at !== null])),
+  );
+  const [paidSnapshot, setPaidSnapshot] = useState(registrations);
+  if (paidSnapshot !== registrations) {
+    // New data from the server (after a change): take its paid status.
+    setPaidSnapshot(registrations);
+    setPaid(Object.fromEntries(registrations.map((r) => [r.id, r.paid_at !== null])));
+  }
+  const paidCount = registrations.filter((r) => paid[r.id]).length;
 
   const query = filter.trim().toLowerCase();
   const shown = registrations
@@ -61,6 +79,11 @@ export function RegistrationTable({
     .sort((a, b) => {
       const byName = a.full_name.localeCompare(b.full_name, "nl");
       if (sort.key === "name") return sort.desc ? -byName : byName;
+      if (sort.key === "paid") {
+        // Not paid first, so the open payments are on top; descending flips.
+        const byPaid = Number(!!paid[a.id]) - Number(!!paid[b.id]) || byName;
+        return sort.desc ? -byPaid : byPaid;
+      }
       if (sort.key === "date") {
         const byDate = Date.parse(a.registered_at) - Date.parse(b.registered_at) || byName;
         return sort.desc ? -byDate : byDate;
@@ -130,6 +153,7 @@ export function RegistrationTable({
                 {parts.map((p) => (
                   <Fragment key={p.part}>{header(p.part, p.label, p.count)}</Fragment>
                 ))}
+                {manage && header("paid", "Betaald", `${paidCount}/${registrations.length}`)}
                 {header("date", "Ingeschreven")}
                 {manage && (
                   <th className="py-2 pl-2">
@@ -166,6 +190,17 @@ export function RegistrationTable({
                       <PartStatus registration={r} part={p.part} />
                     </td>
                   ))}
+                  {manage && (
+                    <td className="px-1 py-2 text-center">
+                      <PaidToggle
+                        eventId={eventId}
+                        registration={r}
+                        paid={!!paid[r.id]}
+                        onChange={(value) => setPaid((p) => ({ ...p, [r.id]: value }))}
+                        onError={(message) => setNotice(message)}
+                      />
+                    </td>
+                  )}
                   <td className="px-1 py-2 text-center">
                     <RegisteredAt iso={r.registered_at} />
                   </td>
@@ -198,7 +233,7 @@ export function RegistrationTable({
               ))}
               {shown.length === 0 && (
                 <tr>
-                  <td colSpan={parts.length + 3} className="py-3 text-stone-600">
+                  <td colSpan={parts.length + (manage ? 4 : 2)} className="py-3 text-stone-600">
                     Niemand gevonden.
                   </td>
                 </tr>
@@ -240,6 +275,45 @@ function RegisteredAt({ iso }: { iso: string }) {
       {date}
       <span className="block text-[11px] text-stone-400">{time}</span>
     </time>
+  );
+}
+
+// A checkbox that saves right away. On failure it goes back and says why.
+function PaidToggle({
+  eventId,
+  registration: r,
+  paid,
+  onChange,
+  onError,
+}: {
+  eventId: string;
+  registration: TableRegistration;
+  paid: boolean;
+  onChange: (paid: boolean) => void;
+  onError: (message: string) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const toggle = (value: boolean) => {
+    onChange(value);
+    startTransition(async () => {
+      const result = await adminSetRegistrationPaid({ eventId, registrationId: r.id, paid: value });
+      if (result.error) {
+        onChange(!value);
+        onError(`Betaling van ${r.full_name} niet opgeslagen: ${result.error}`);
+      }
+    });
+  };
+  const since = paid && r.paid_at ? ` (aangeduid op ${formatDateTime(r.paid_at)})` : "";
+  return (
+    <input
+      type="checkbox"
+      checked={paid}
+      disabled={pending}
+      onChange={(e) => toggle(e.target.checked)}
+      aria-label={`${r.full_name} heeft betaald`}
+      title={paid ? `Betaald${since}` : "Nog niet betaald"}
+      className="size-5 cursor-pointer accent-club-700 disabled:opacity-60"
+    />
   );
 }
 

@@ -176,3 +176,19 @@ export async function adminDeleteRegistration(input: {
   refresh(input.eventId);
   return { message: "Inschrijving verwijderd." };
 }
+
+// Organisers on the manage page: mark a registration as paid or not paid.
+export async function adminSetRegistrationPaid(input: {
+  eventId: string;
+  registrationId: string;
+  paid: boolean;
+}): Promise<ActionState> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_registration_paid", {
+    p_registration_id: input.registrationId,
+    p_paid: input.paid,
+  });
+  if (error) return { error: error.message };
+  revalidatePath(`/beheer/evenementen/${input.eventId}`);
+  return {};
+}

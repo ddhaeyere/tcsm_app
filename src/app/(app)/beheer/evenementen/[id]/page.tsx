@@ -37,6 +37,18 @@ export default async function ManageEventPage({
     : { data: [] };
   const profileName = new Map((profileRows ?? []).map((p) => [p.id as string, p.full_name as string]));
 
+  // Who already paid, by registration id. Only organisers can read this.
+  const registrationIds = event.registrations.map((r) => r.id);
+  const { data: paymentRows } = registrationIds.length
+    ? await supabase
+        .from("registration_payments")
+        .select("registration_id, paid_at")
+        .in("registration_id", registrationIds)
+    : { data: [] };
+  const paidAt = new Map(
+    (paymentRows ?? []).map((p) => [p.registration_id as string, p.paid_at as string]),
+  );
+
   return (
     <>
       <div className="flex justify-between text-sm">
@@ -51,7 +63,13 @@ export default async function ManageEventPage({
 
       <div className="mb-6 space-y-4">
         <CloseRegistrations eventId={event.id} closedAt={event.registrations_closed_at} />
-        <RegistrationOverview event={event} me={me} manage registeredByNames={profileName} />
+        <RegistrationOverview
+          event={event}
+          me={me}
+          manage
+          registeredByNames={profileName}
+          paidAt={paidAt}
+        />
         <RegisterCard event={event} profile={profile} me={me} members={members} />
       </div>
 
