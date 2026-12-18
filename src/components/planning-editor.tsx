@@ -65,7 +65,8 @@ export function PlanningEditor({
   // Start of the event ("19:00"): the first slot starts here by default.
   defaultStart: string;
 }) {
-  const [setups, setSetups] = useState<Record<Sport, SportSetup>>(() => {
+  // The saved state, also used to undo the changes when editing is cancelled.
+  const savedSetups = (): Record<Sport, SportSetup> => {
     const initial = (sport: Sport): SportSetup => {
       const setup = planning
         ? sportSetup(planning, sport)
@@ -75,7 +76,15 @@ export function PlanningEditor({
       return { ...setup, times: completeTimes(setup.times, setup.slots, defaultStart) };
     };
     return { tennis: initial("tennis"), padel: initial("padel") };
-  });
+  };
+  const savedPlaces = (): Record<string, Places> =>
+    Object.fromEntries(
+      matches.map((m) => [
+        matchKey(m),
+        [m.side_a[0] ?? "", m.side_a[1] ?? "", m.side_b[0] ?? "", m.side_b[1] ?? ""] as Places,
+      ]),
+    );
+  const [setups, setSetups] = useState<Record<Sport, SportSetup>>(savedSetups);
   // A planning saved before slots had times gets suggested times: those
   // still need saving.
   const missingTimes =
@@ -84,18 +93,16 @@ export function PlanningEditor({
       const { slots, times } = sportSetup(planning, sport);
       return range(slots).some((i) => !times[i - 1]?.start || !times[i - 1]?.end);
     });
-  const [places, setPlaces] = useState<Record<string, Places>>(() =>
-    Object.fromEntries(
-      matches.map((m) => [
-        matchKey(m),
-        [m.side_a[0] ?? "", m.side_a[1] ?? "", m.side_b[0] ?? "", m.side_b[1] ?? ""] as Places,
-      ]),
-    ),
-  );
+  const [places, setPlaces] = useState<Record<string, Places>>(savedPlaces);
   const [dirty, setDirty] = useState(planning === null || missingTimes);
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ActionState>({});
   const [selected, setSelected] = useState<Pick | null>(null);
+  const released = planning?.released_at ?? null;
+  // A released planning is locked, so scrolling on a phone can't move a
+  // name by accident. "Planning bewerken" unlocks it until it is saved.
+  const [editing, setEditing] = useState(!released);
+  const locked = released !== null && !editing;
 
   // Sports shown: those the event offers, plus any that still has courts.
   const shownSports = SPORTS.filter((s) => sports.includes(s) || setups[s].courts > 0);
@@ -200,18 +207,39 @@ export function PlanningEditor({
         matches: currentMatches,
       });
       setResult(res);
-      if (!res.error) setDirty(false);
+      if (!res.error) {
+        setDirty(false);
+        if (released) setEditing(false);
+      }
     });
+
+  const startEditing = () => {
+    setEditing(true);
+    setResult({});
+  };
+  const cancelEditing = () => {
+    if (dirty && !window.confirm("Je wijzigingen weggooien?")) return;
+    setSetups(savedSetups());
+    setPlaces(savedPlaces());
+    setSelected(null);
+    setDirty(missingTimes);
+    setResult({});
+    setEditing(false);
+  };
 
   const release = (released: boolean) => {
     const question = released
       ? "Planning vrijgeven? Alle leden kunnen ze dan zien. Je kan ze daarna nog aanpassen."
       : "Planning weer verbergen? Dan zien enkel beheerders ze nog.";
     if (!window.confirm(question)) return;
-    startTransition(async () => setResult(await setPlanningReleased({ eventId, released })));
+    startTransition(async () => {
+      const res = await setPlanningReleased({ eventId, released });
+      setResult(res);
+      // Releasing locks the planning; hiding it again makes it editable.
+      if (!res.error) setEditing(!released);
+    });
   };
 
-  const released = planning?.released_at ?? null;
   const number = (sport: Sport, field: "slots" | "courts", label: string) => (
     <Field label={label}>
       <input
@@ -219,6 +247,7 @@ export function PlanningEditor({
         inputMode="numeric"
         min={0}
         max={field === "slots" ? 50 : 30}
+        disabled={locked}
         value={setups[sport][field]}
         onChange={(e) => {
           const value = Math.max(0, Math.min(field === "slots" ? 50 : 30, Number(e.target.value) || 0));
@@ -236,6 +265,17 @@ export function PlanningEditor({
 
   // A name that can be dragged or tapped.
   const chip = (sport: Sport, memberId: string, from: Spot | null, extra = "") => {
+    if (locked)
+      return (
+        <span
+          className={`inline-flex max-w-full items-center gap-1 truncate rounded-full border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-800 ${extra}`}
+        >
+          <span className="truncate">{names.get(memberId) ?? "Niet meer ingeschreven"}</span>
+          {rankingLabel(people.get(memberId), sport) && (
+            <span className="shrink-0 font-normal text-stone-500">{rankingLabel(people.get(memberId), sport)}</span>
+          )}
+        </span>
+      );
     const isSelected =
       selected?.memberId === memberId &&
       selected.sport === sport &&
@@ -303,7 +343,7 @@ export function PlanningEditor({
         </p>
         <p className="mt-1 text-sm text-stone-700">
           {released
-            ? `Sinds ${formatDateTime(released)} ziet iedereen deze planning. Wat je opslaat, zien ze meteen.`
+            ? `Sinds ${formatDateTime(released)} ziet iedereen deze planning. Wat je opslaat, zien ze meteen. Kies onderaan "Planning bewerken" om spelers te verschuiven.`
             : "Enkel beheerders zien deze planning. Geef ze vrij als ze klaar is."}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -348,11 +388,13 @@ export function PlanningEditor({
           <section key={sport} className="space-y-3">
             <h2 className="pt-2 text-xl font-bold text-stone-900">{sportLabel(sport)}</h2>
 
-            <p className="text-sm text-stone-600">
-              Sleep een naam naar een kant van een terrein, of tik een naam en dan een plaats. Naast de
-              naam staat het klassement, erachter hoe vaak iemand al speelt (tennis en padel samen). Een
-              naam terug naar de lijst slepen haalt hem van het terrein.
-            </p>
+            {!locked && (
+              <p className="text-sm text-stone-600">
+                Sleep een naam naar een kant van een terrein, of tik een naam en dan een plaats. Naast de
+                naam staat het klassement, erachter hoe vaak iemand al speelt (tennis en padel samen). Een
+                naam terug naar de lijst slepen haalt hem van het terrein.
+              </p>
+            )}
             <div
               data-drop={`list:${sport}`}
               className="sticky top-16 z-[5] rounded-xl border border-stone-200 bg-white/95 p-2 shadow-sm backdrop-blur"
@@ -385,6 +427,7 @@ export function PlanningEditor({
                   sport={sport}
                   slot={slot}
                   time={setup.times[slot - 1] ?? { start: null, end: null }}
+                  disabled={locked}
                   onChange={(time) => {
                     const times = [...setup.times];
                     times[slot - 1] = time;
@@ -405,7 +448,7 @@ export function PlanningEditor({
                         <div
                           key={index}
                           data-drop={`${sport}|${key}|${index}`}
-                          onClick={() => tapSpot(sport, { key, index }, occupant)}
+                          onClick={locked ? undefined : () => tapSpot(sport, { key, index }, occupant)}
                           className={`flex min-h-9 items-center gap-1 rounded-md border px-1 ${
                             occupant
                               ? clash
@@ -417,21 +460,25 @@ export function PlanningEditor({
                           {occupant ? (
                             <>
                               {chip(sport, occupant, { key, index }, "min-w-0 flex-1")}
-                              <button
-                                type="button"
-                                aria-label={`${names.get(occupant) ?? "Speler"} van het terrein halen`}
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  remove({ key, index });
-                                }}
-                                className="shrink-0 rounded px-1 text-stone-400 hover:text-red-700"
-                              >
-                                ×
-                              </button>
+                              {!locked && (
+                                <button
+                                  type="button"
+                                  aria-label={`${names.get(occupant) ?? "Speler"} van het terrein halen`}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    remove({ key, index });
+                                  }}
+                                  className="shrink-0 rounded px-1 text-stone-400 hover:text-red-700"
+                                >
+                                  ×
+                                </button>
+                              )}
                             </>
                           ) : (
-                            <span className="px-1 text-xs text-stone-400">{optional ? "+ dubbel" : "speler"}</span>
+                            <span className="px-1 text-xs text-stone-400">
+                              {locked ? "" : optional ? "+ dubbel" : "speler"}
+                            </span>
                           )}
                         </div>
                       );
@@ -475,14 +522,37 @@ export function PlanningEditor({
       })}
 
       <div className="sticky bottom-2 z-30 flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-white/95 p-3 shadow-md">
-        <button
-          type="button"
-          onClick={save}
-          disabled={pending}
-          className={`${BUTTON} bg-club-700 text-white hover:bg-club-800`}
-        >
-          {pending ? "Even geduld…" : "Planning opslaan"}
-        </button>
+        {locked ? (
+          <button
+            type="button"
+            onClick={startEditing}
+            disabled={pending}
+            className={`${BUTTON} bg-club-700 text-white hover:bg-club-800`}
+          >
+            Planning bewerken
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={save}
+              disabled={pending}
+              className={`${BUTTON} bg-club-700 text-white hover:bg-club-800`}
+            >
+              {pending ? "Even geduld…" : "Planning opslaan"}
+            </button>
+            {released && (
+              <button
+                type="button"
+                onClick={cancelEditing}
+                disabled={pending}
+                className={`${BUTTON} border border-stone-300 bg-white text-stone-800 hover:bg-stone-50`}
+              >
+                Annuleren
+              </button>
+            )}
+          </>
+        )}
         {result.error && (
           <p role="alert" className="text-sm text-red-700">
             {result.error}
@@ -493,7 +563,10 @@ export function PlanningEditor({
             {result.message}
           </p>
         )}
-        {dirty && !result.error && <p className="text-sm text-stone-600">Niet opgeslagen wijzigingen.</p>}
+        {locked && !result.message && (
+          <p className="text-sm text-stone-600">Spelers staan vast.</p>
+        )}
+        {!locked && dirty && !result.error && <p className="text-sm text-stone-600">Niet opgeslagen wijzigingen.</p>}
       </div>
 
       {dragging && (
@@ -586,11 +659,13 @@ function SlotTimes({
   sport,
   slot,
   time,
+  disabled,
   onChange,
 }: {
   sport: Sport;
   slot: number;
   time: SlotTime;
+  disabled: boolean;
   onChange: (time: SlotTime) => void;
 }) {
   const wrong = !time.start || !time.end || time.end <= time.start;
@@ -598,6 +673,7 @@ function SlotTimes({
     <select
       aria-label={`${sportLabel(sport)}, tijdsslot ${slot}, ${field === "start" ? "beginuur" : "einduur"}`}
       value={time[field] ?? ""}
+      disabled={disabled}
       onChange={(e) => {
         const value = e.target.value || null;
         if (field === "start" && value && time.start && time.end) {
