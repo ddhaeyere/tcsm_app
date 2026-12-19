@@ -1,3 +1,5 @@
+import type { MatchScore } from "./score";
+
 export type Sport = "tennis" | "padel";
 export type UserRole = "member" | "organiser" | "admin";
 export type AccountStatus = "pending" | "approved" | "rejected";
@@ -101,4 +103,6 @@ export interface PlanningMatch {
   // Member ids, one or two per side.
   side_a: string[];
   side_b: string[];
+  // Filled in after the match, seen from side_a; null while unknown.
+  score?: MatchScore | null;
 }

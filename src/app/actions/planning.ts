@@ -2,10 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/forms";
-import { requireOrganiser } from "@/lib/auth";
+import { requireApprovedProfile, requireOrganiser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { findClashes, type SportSetup } from "@/lib/planning";
-import type { PlanningMatch } from "@/lib/types";
+import { isDoubles, scoreError, type MatchScore } from "@/lib/score";
+import type { PlanningMatch, Sport } from "@/lib/types";
 
 function refresh(eventId: string) {
   revalidatePath(`/evenementen/${eventId}`);
@@ -80,4 +81,41 @@ export async function setPlanningReleased(input: {
       ? "De planning is vrijgegeven: iedereen kan ze nu zien."
       : "De planning is weer enkel zichtbaar voor beheerders.",
   };
+}
+
+// Fills in the score of one match, or clears it (score null). Organisers can
+// do this for every match; players for their own, once the planning is
+// released (the database checks who may).
+export async function saveMatchScore(input: {
+  eventId: string;
+  slot: number;
+  sport: Sport;
+  court: number;
+  score: MatchScore | null;
+}): Promise<ActionState> {
+  await requireApprovedProfile();
+  const supabase = await createClient();
+  const { data: match } = await supabase
+    .from("planning_matches")
+    .select("side_a, side_b")
+    .eq("event_id", input.eventId)
+    .eq("slot", input.slot)
+    .eq("sport", input.sport)
+    .eq("court", input.court)
+    .maybeSingle();
+  if (!match) return { error: "Deze wedstrijd staat niet (meer) in de planning." };
+  if (input.score) {
+    const wrong = scoreError(input.score, isDoubles(match));
+    if (wrong) return { error: wrong };
+  }
+  const { error } = await supabase.rpc("set_match_score", {
+    p_event_id: input.eventId,
+    p_slot: input.slot,
+    p_sport: input.sport,
+    p_court: input.court,
+    p_score: input.score,
+  });
+  if (error) return { error: error.message || "Opslaan lukte niet." };
+  refresh(input.eventId);
+  return { message: input.score ? "Score opgeslagen." : "Score gewist." };
 }
