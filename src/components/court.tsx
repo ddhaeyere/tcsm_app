@@ -10,6 +10,7 @@ export function CourtFrame({
   left,
   right,
   note,
+  footer,
   highlight = false,
 }: {
   sport: Sport;
@@ -17,6 +18,8 @@ export function CourtFrame({
   left: ReactNode;
   right: ReactNode;
   note?: ReactNode;
+  // Under the court, e.g. the score.
+  footer?: ReactNode;
   highlight?: boolean;
 }) {
   const colours =
@@ -34,6 +37,7 @@ export function CourtFrame({
         <div className="w-0.5 rounded bg-stone-400" aria-hidden />
         <div className="flex flex-col justify-center gap-1.5">{right}</div>
       </div>
+      {footer}
     </div>
   );
 }
@@ -41,5 +45,5 @@ export function CourtFrame({
 // The courts of one time slot next to each other; scrolls sideways when
 // they don't fit.
 export function CourtRow({ children }: { children: ReactNode }) {
-  return <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">{children}</div>;
+  return <div className="-mx-1 flex snap-x items-start gap-3 overflow-x-auto px-1 pb-2">{children}</div>;
 }

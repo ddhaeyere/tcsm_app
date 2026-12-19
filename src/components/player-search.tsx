@@ -12,6 +12,7 @@ import {
   toMinutes,
 } from "@/lib/planning";
 import { SPORTS } from "@/lib/registrations";
+import { scoreLabel } from "@/lib/score";
 import type { EventPlanning, PlanningMatch } from "@/lib/types";
 
 export interface SearchPerson {
@@ -134,6 +135,15 @@ export function PlayerSearch({
                               ? otherSide.map(name).join(" & ")
                               : "–"}
                           </dd>
+                          {m.score && (
+                            <>
+                              <dt className="text-stone-500">Score</dt>
+                              <dd className="font-semibold tabular-nums">
+                                {/* Seen from the player that was looked up. */}
+                                {scoreLabel(m.score, mySide === m.side_b)}
+                              </dd>
+                            </>
+                          )}
                         </dl>
                       </li>
                     );
