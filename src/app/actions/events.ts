@@ -153,3 +153,24 @@ export async function setRegistrationsClosed(input: {
       : "Inschrijvingen weer open.",
   };
 }
+
+// Takes the event out of the event list ("Evenement niet meer tonen"), or
+// shows it again.
+export async function setEventHidden(input: {
+  eventId: string;
+  hidden: boolean;
+}): Promise<ActionState> {
+  await requireOrganiser();
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("events")
+    .update({ hidden: input.hidden })
+    .eq("id", input.eventId);
+  if (error) return { error: "Opslaan lukte niet." };
+  refresh(input.eventId);
+  return {
+    message: input.hidden
+      ? "Het evenement staat niet meer in de lijst."
+      : "Het evenement staat weer in de lijst.",
+  };
+}

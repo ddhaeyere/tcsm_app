@@ -4,9 +4,12 @@ import { notFound } from "next/navigation";
 import { deleteEvent, updateEvent } from "@/app/actions/events";
 import { RegisterCard, RegistrationOverview } from "@/components/event-registrations";
 import { CloseRegistrations } from "@/components/close-registrations";
+import { EventPlanningPanel, EventTabs, loadPlanning } from "@/components/event-planning";
+import { HideEvent } from "@/components/hide-event";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Card, PageTitle } from "@/components/ui";
 import { getCurrentMember, requireOrganiser } from "@/lib/auth";
+import { formatDateTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { EVENT_SELECT, MEMBER_COLUMNS, type ClubEvent, type ClubMember } from "@/lib/types";
 import { EventFields } from "../event-fields";
@@ -15,8 +18,10 @@ export const metadata: Metadata = { title: "Evenement beheren" };
 
 export default async function ManageEventPage({
   params,
+  searchParams,
 }: PageProps<"/beheer/evenementen/[id]">) {
   const { id } = await params;
+  const { tab, weergave } = await searchParams;
   const profile = await requireOrganiser();
   const me = await getCurrentMember();
   const supabase = await createClient();
@@ -28,6 +33,39 @@ export default async function ManageEventPage({
   if (!data) notFound();
   const event = data as unknown as ClubEvent;
   const members = (memberRows ?? []) as ClubMember[];
+
+  const base = `/beheer/evenementen/${event.id}`;
+  const tabs = (
+    <EventTabs
+      tabs={[
+        ["beheer", "Inschrijvingen en gegevens"],
+        ["planning", "Planning"],
+      ]}
+      active={tab === "planning" ? "planning" : "beheer"}
+      href={(key) => (key === "planning" ? `${base}?tab=planning` : base)}
+    />
+  );
+
+  if (tab === "planning") {
+    const { planning, matches } = await loadPlanning(supabase, event.id);
+    const scoring = weergave === "scores" && planning !== null;
+    return (
+      <>
+        <ManageHeader event={event} />
+        {tabs}
+        <EventPlanningPanel
+          event={event}
+          members={members}
+          myMemberId={me?.id ?? null}
+          organiser
+          planning={planning}
+          matches={matches}
+          scoring={scoring}
+          modeHref={(scores) => `${base}?tab=planning${scores ? "&weergave=scores" : ""}`}
+        />
+      </>
+    );
+  }
 
   const registeredBy = [
     ...new Set(event.registrations.map((r) => r.registered_by).filter((id): id is string => !!id)),
@@ -51,18 +89,12 @@ export default async function ManageEventPage({
 
   return (
     <>
-      <div className="flex justify-between text-sm">
-        <Link href="/beheer" className="text-club-700 underline">
-          ← Beheer
-        </Link>
-        <Link href={`/evenementen/${event.id}`} className="text-club-700 underline">
-          Bekijk als lid
-        </Link>
-      </div>
-      <PageTitle>{event.title}</PageTitle>
+      <ManageHeader event={event} />
+      {tabs}
 
       <div className="mb-6 space-y-4">
         <CloseRegistrations eventId={event.id} closedAt={event.registrations_closed_at} />
+        <HideEvent eventId={event.id} hidden={event.hidden} />
         <RegistrationOverview
           event={event}
           me={me}
@@ -91,6 +123,22 @@ export default async function ManageEventPage({
           Evenement verwijderen
         </SubmitButton>
       </ActionForm>
+    </>
+  );
+}
+
+function ManageHeader({ event }: { event: ClubEvent }) {
+  return (
+    <>
+      <div className="flex justify-between text-sm">
+        <Link href="/beheer" className="text-club-700 underline">
+          ← Beheer
+        </Link>
+        <Link href={`/evenementen/${event.id}`} className="text-club-700 underline">
+          Bekijk als lid
+        </Link>
+      </div>
+      <PageTitle sub={formatDateTime(event.starts_at)}>{event.title}</PageTitle>
     </>
   );
 }

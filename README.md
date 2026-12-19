@@ -31,6 +31,9 @@ screen. Plan and decisions: [TCSM club app plan](https://claude.ai/code/artifact
   release it; then every member sees it read only (enforced by row level
   security too).
 - **Motivation**: the event list shows how many players and who already joined.
+- **Past events** stay in the list under "Voorbije evenementen", so members can
+  still look at the planning and fill in scores, until an organiser ticks
+  "Evenement niet meer tonen" in Beheer. The Planning tab is also in Beheer.
 
 ## Stack
 

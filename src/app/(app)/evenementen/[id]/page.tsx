@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RegisterCard, RegistrationOverview } from "@/components/event-registrations";
-import { PlanningEditor } from "@/components/planning-editor";
-import { PlanningView } from "@/components/planning-view";
-import { PlayerSearch } from "@/components/player-search";
+import { EventPlanningPanel, EventTabs, loadPlanning } from "@/components/event-planning";
 import {
   getCurrentMember,
   isOrganiser,
@@ -15,17 +13,9 @@ import {
   isRegistrationOpen,
   registrationClosesAt,
 } from "@/lib/format";
-import { eventStartTime, plannablePlayers } from "@/lib/planning";
-import { SPORTS, describeChoice, offersSport, reservePlace } from "@/lib/registrations";
+import { SPORTS, describeChoice, reservePlace } from "@/lib/registrations";
 import { createClient } from "@/lib/supabase/server";
-import {
-  EVENT_SELECT,
-  MEMBER_COLUMNS,
-  type ClubEvent,
-  type ClubMember,
-  type EventPlanning,
-  type PlanningMatch,
-} from "@/lib/types";
+import { EVENT_SELECT, MEMBER_COLUMNS, type ClubEvent, type ClubMember } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Evenement" };
 
@@ -39,30 +29,17 @@ export default async function EventPage({
   const me = await getCurrentMember();
   const supabase = await createClient();
 
-  // The planning rows come back only for organisers, or for everyone once
-  // the planning is released (row level security).
-  const [{ data }, { data: memberRows }, { data: planningRow }, { data: matchRows }] =
-    await Promise.all([
-      supabase.from("events").select(EVENT_SELECT).eq("id", id).maybeSingle(),
-      supabase
-        .from("club_members")
-        .select(MEMBER_COLUMNS)
-        .order("last_name")
-        .order("first_name"),
-      supabase
-        .from("event_plannings")
-        .select("event_id, tennis_slots, padel_slots, tennis_courts, padel_courts, tennis_slot_times, padel_slot_times, released_at, updated_at")
-        .eq("event_id", id)
-        .maybeSingle(),
-      supabase
-        .from("planning_matches")
-        .select("slot, sport, court, side_a, side_b, score")
-        .eq("event_id", id),
-    ]);
+  const [{ data }, { data: memberRows }, { planning, matches }] = await Promise.all([
+    supabase.from("events").select(EVENT_SELECT).eq("id", id).maybeSingle(),
+    supabase
+      .from("club_members")
+      .select(MEMBER_COLUMNS)
+      .order("last_name")
+      .order("first_name"),
+    loadPlanning(supabase, id),
+  ]);
   if (!data) notFound();
 
-  const planning = (planningRow as EventPlanning | null) ?? null;
-  const matches = (matchRows ?? []) as PlanningMatch[];
   const organiser = isOrganiser(profile);
   const showPlanningTab = organiser || planning?.released_at != null;
   // Once the planning is released it is what most members come for, so it
@@ -148,29 +125,22 @@ export default async function EventPage({
       )}
 
       {showPlanningTab && (
-        <nav className="mb-4 flex gap-1 rounded-xl bg-stone-100 p-1" aria-label="Onderdelen">
-          {(
+        <EventTabs
+          tabs={[
             [
-              ["planning", "Planning"],
-              ["inschrijven", "Inschrijven"],
-            ] as const
-          ).map(([key, label]) => (
-            <Link
-              key={key}
-              href={tabHref(key)}
-              scroll={false}
-              aria-current={activeTab === key ? "page" : undefined}
-              className={`flex-1 rounded-lg px-3 py-2 text-center text-sm font-semibold ${
-                activeTab === key ? "bg-white text-club-800 shadow-sm" : "text-stone-600 hover:text-stone-900"
-              }`}
-            >
-              {label}
-              {key === "planning" && organiser && !planning?.released_at && (
-                <span className="ml-1 font-normal text-stone-500">(verborgen)</span>
-              )}
-            </Link>
-          ))}
-        </nav>
+              "planning",
+              <>
+                Planning
+                {organiser && !planning?.released_at && (
+                  <span className="ml-1 font-normal text-stone-500">(verborgen)</span>
+                )}
+              </>,
+            ],
+            ["inschrijven", "Inschrijven"],
+          ]}
+          active={activeTab}
+          href={tabHref}
+        />
       )}
 
       {activeTab === "inschrijven" ? (
@@ -179,66 +149,16 @@ export default async function EventPage({
           <RegistrationOverview event={event} me={me} />
         </div>
       ) : (
-        <div className="space-y-4">
-          {planning && matches.length > 0 && (
-            <PlayerSearch
-              planning={planning}
-              matches={matches}
-              people={members.map(({ id, full_name, first_name, last_name }) => ({
-                id,
-                full_name,
-                first_name,
-                last_name,
-              }))}
-            />
-          )}
-          {organiser && planning && (
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-stone-600">Weergave:</span>
-              {(
-                [
-                  [false, "Indelen"],
-                  [true, "Scores invullen"],
-                ] as const
-              ).map(([scores, label]) => (
-                <Link
-                  key={label}
-                  href={modeHref(scores)}
-                  scroll={false}
-                  aria-current={scoring === scores ? "page" : undefined}
-                  className={`rounded-full border px-3 py-1 font-semibold ${
-                    scoring === scores
-                      ? "border-club-700 bg-club-700 text-white"
-                      : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50"
-                  }`}
-                >
-                  {label}
-                </Link>
-              ))}
-            </div>
-          )}
-          {organiser && !scoring ? (
-            <PlanningEditor
-              eventId={event.id}
-              planning={planning}
-              matches={matches}
-              players={plannablePlayers(event)}
-              sports={SPORTS.filter((s) => offersSport(event, s))}
-              defaultStart={eventStartTime(event.starts_at)}
-            />
-          ) : (
-            planning && (
-              <PlanningView
-                eventId={event.id}
-                scoreAll={organiser}
-                planning={planning}
-                matches={matches}
-                people={new Map(members.map((m) => [m.id, m]))}
-                myMemberId={me?.id ?? null}
-              />
-            )
-          )}
-        </div>
+        <EventPlanningPanel
+          event={event}
+          members={members}
+          myMemberId={me?.id ?? null}
+          organiser={organiser}
+          planning={planning}
+          matches={matches}
+          scoring={scoring}
+          modeHref={modeHref}
+        />
       )}
     </>
   );

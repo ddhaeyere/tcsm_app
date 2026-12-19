@@ -17,7 +17,7 @@ export default async function AdminPage() {
   const [{ data: events }, pending] = await Promise.all([
     supabase
       .from("events")
-      .select("id, title, starts_at, registrations ( tennis, padel )")
+      .select("id, title, starts_at, hidden, registrations ( tennis, padel )")
       .order("starts_at", { ascending: false }),
     profile.role === "admin"
       ? supabase
@@ -64,6 +64,7 @@ export default async function AdminPage() {
                     <span className="font-medium text-club-800 underline">{e.title}</span>
                     <span className="block text-sm text-stone-600">{formatDateTime(e.starts_at)}</span>
                   </span>
+                  {e.hidden && <Badge>niet getoond</Badge>}
                   {isPast(e.starts_at) && <Badge>voorbij</Badge>}
                   <Badge tone="green">{plural(players, "speler", "spelers")}</Badge>
                 </Link>

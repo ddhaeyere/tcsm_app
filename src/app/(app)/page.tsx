@@ -11,16 +11,20 @@ export default async function EventsPage() {
   const me = await getCurrentMember();
   const supabase = await createClient();
 
-  // Keep today's events visible for a while after they started.
-  const since = hoursAgo(12);
+  // Today's events stay under "upcoming" for a while after they started.
+  // Older events follow under "past", newest first, until an organiser
+  // ticks "Evenement niet meer tonen".
+  const since = hoursAgo(12).getTime();
 
   const { data: events } = await supabase
     .from("events")
     .select(EVENT_SELECT)
-    .gte("starts_at", since.toISOString())
+    .eq("hidden", false)
     .order("starts_at");
 
-  const list = (events ?? []) as unknown as ClubEvent[];
+  const all = (events ?? []) as unknown as ClubEvent[];
+  const list = all.filter((e) => Date.parse(e.starts_at) >= since);
+  const past = all.filter((e) => Date.parse(e.starts_at) < since).reverse();
 
   return (
     <>
@@ -37,11 +41,30 @@ export default async function EventsPage() {
           <EventCard key={event.id} event={event} memberId={me?.id ?? null} />
         ))}
       </div>
+
+      {past.length > 0 && (
+        <>
+          <h2 className="mt-8 mb-3 text-lg font-semibold text-stone-800">Voorbije evenementen</h2>
+          <div className="space-y-3">
+            {past.map((event) => (
+              <EventCard key={event.id} event={event} memberId={me?.id ?? null} past />
+            ))}
+          </div>
+        </>
+      )}
     </>
   );
 }
 
-function EventCard({ event, memberId }: { event: ClubEvent; memberId: string | null }) {
+function EventCard({
+  event,
+  memberId,
+  past = false,
+}: {
+  event: ClubEvent;
+  memberId: string | null;
+  past?: boolean;
+}) {
   const { day, month } = formatDay(event.starts_at);
   const players = event.registrations.filter((r) => r.tennis || r.padel);
   const uniqueNames = players.map((r) => r.member?.full_name ?? "");
@@ -50,7 +73,7 @@ function EventCard({ event, memberId }: { event: ClubEvent; memberId: string | n
 
   return (
     <Link href={`/evenementen/${event.id}`} className="block">
-      <Card className="flex gap-4 transition hover:border-club-600">
+      <Card className={`flex gap-4 transition hover:border-club-600 ${past ? "opacity-80" : ""}`}>
         <div className="flex w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-club-50 py-2 text-club-800">
           <span className="text-2xl leading-none font-bold">{day}</span>
           <span className="text-xs uppercase">{month}</span>
@@ -58,9 +81,9 @@ function EventCard({ event, memberId }: { event: ClubEvent; memberId: string | n
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-semibold text-stone-900">{event.title}</h2>
-            {joined && <Badge tone="green">Je doet mee</Badge>}
-            {!open && <Badge>Inschrijvingen gesloten</Badge>}
-            {open && event.registrations_closed_at && <Badge tone="amber">Enkel nog reservelijst</Badge>}
+            {joined && <Badge tone="green">{past ? "Je deed mee" : "Je doet mee"}</Badge>}
+            {past ? <Badge>Voorbij</Badge> : !open && <Badge>Inschrijvingen gesloten</Badge>}
+            {!past && open && event.registrations_closed_at && <Badge tone="amber">Enkel nog reservelijst</Badge>}
           </div>
           <p className="text-sm text-stone-600">{formatDateTime(event.starts_at)}</p>
           <div className="mt-2 flex flex-wrap gap-1">
@@ -83,11 +106,14 @@ function EventCard({ event, memberId }: { event: ClubEvent; memberId: string | n
           </div>
           <p className="mt-2 text-sm text-stone-700">
             {uniqueNames.length === 0 ? (
-              "Nog niemand ingeschreven. Wees de eerste!"
+              past ? "Niemand ingeschreven." : "Nog niemand ingeschreven. Wees de eerste!"
             ) : (
               <>
                 <strong>{uniqueNames.length}</strong>{" "}
-                {uniqueNames.length === 1 ? "speler doet" : "spelers doen"} mee:{" "}
+                {uniqueNames.length === 1
+                  ? past ? "speler deed" : "speler doet"
+                  : past ? "spelers deden" : "spelers doen"}{" "}
+                mee:{" "}
                 {uniqueNames.slice(0, 4).join(", ")}
                 {uniqueNames.length > 4 && ` en ${uniqueNames.length - 4} anderen`}
               </>
