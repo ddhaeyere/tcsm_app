@@ -10,6 +10,7 @@ import type { PlanningMatch, Sport } from "@/lib/types";
 
 function refresh(eventId: string) {
   revalidatePath(`/evenementen/${eventId}`);
+  revalidatePath(`/beheer/evenementen/${eventId}`);
 }
 
 const MAX_SLOTS = 50;
