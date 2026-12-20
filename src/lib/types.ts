@@ -39,6 +39,8 @@ export interface Registration {
   padel_since: string | null;
   registered_by: string | null;
   created_at: string;
+  // Ticked by a general admin: this member manages the event as admin.
+  event_admin: boolean;
   member: Pick<
     ClubMember,
     "full_name" | "tennis_singles_ranking" | "tennis_doubles_ranking" | "padel_ranking"
@@ -73,7 +75,7 @@ export const EVENT_SELECT = `
   id, title, description, location, starts_at, ends_at, registration_deadline,
   has_tennis, has_padel, max_tennis, max_padel, catering, registrations_closed_at, hidden,
   registrations (
-    id, member_id, tennis, padel, eats, tennis_since, padel_since, registered_by, created_at,
+    id, member_id, tennis, padel, eats, tennis_since, padel_since, registered_by, created_at, event_admin,
     member:club_members ( full_name, tennis_singles_ranking, tennis_doubles_ranking, padel_ranking )
   )
 `;

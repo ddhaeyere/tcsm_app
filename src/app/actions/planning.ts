@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/forms";
-import { requireApprovedProfile, requireOrganiser } from "@/lib/auth";
+import { requireApprovedProfile, requireEventOrganiser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { findClashes, type SportSetup } from "@/lib/planning";
 import { isDoubles, scoreError, type MatchScore } from "@/lib/score";
@@ -24,7 +24,7 @@ export async function savePlanning(input: {
   padel: SportSetup;
   matches: PlanningMatch[];
 }): Promise<ActionState> {
-  await requireOrganiser();
+  await requireEventOrganiser(input.eventId);
   const whole = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n <= max;
   for (const setup of [input.tennis, input.padel]) {
     if (!whole(setup.slots, MAX_SLOTS)) return { error: `Kies 0 tot ${MAX_SLOTS} tijdsslots.` };
@@ -69,7 +69,7 @@ export async function setPlanningReleased(input: {
   eventId: string;
   released: boolean;
 }): Promise<ActionState> {
-  await requireOrganiser();
+  await requireEventOrganiser(input.eventId);
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_event_planning_released", {
     p_event_id: input.eventId,

@@ -192,3 +192,20 @@ export async function adminSetRegistrationPaid(input: {
   revalidatePath(`/beheer/evenementen/${input.eventId}`);
   return {};
 }
+
+// General admins on the manage page: make a registered member admin of this
+// event, or take it away (the database checks who may).
+export async function adminSetEventAdmin(input: {
+  eventId: string;
+  registrationId: string;
+  admin: boolean;
+}): Promise<ActionState> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("admin_set_event_admin", {
+    p_registration_id: input.registrationId,
+    p_admin: input.admin,
+  });
+  if (error) return { error: error.message };
+  refresh(input.eventId);
+  return {};
+}

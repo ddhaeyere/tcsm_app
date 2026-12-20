@@ -16,6 +16,11 @@ screen. Plan and decisions: [TCSM club app plan](https://claude.ai/code/artifact
   other accounts wait for an admin. The very first account becomes an admin.
 - **Roles**: member (registers) and admin (manages events, the member list and
   accounts). The database also knows an "organiser" role that may manage events.
+- **Event admins**: on an event's registrations in Beheer, a general admin
+  ticks "Beheerder" for a registered member. That member then manages this
+  event only: registrations, payments, planning, scores and the event's
+  details. Creating and deleting events, the member list and accounts stay
+  with the general admins (enforced in the database too).
 - **Events**: an organiser creates an event and ticks whether it offers tennis,
   padel or both, each with an optional maximum number of players, and
   optionally a meal to register for ("catering", e.g. Barbecue).
