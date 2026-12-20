@@ -8,7 +8,7 @@ import { EventPlanningPanel, EventTabs, loadPlanning } from "@/components/event-
 import { HideEvent } from "@/components/hide-event";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Card, PageTitle } from "@/components/ui";
-import { getCurrentMember, requireOrganiser } from "@/lib/auth";
+import { getCurrentMember, isOrganiser, requireEventOrganiser } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { EVENT_SELECT, MEMBER_COLUMNS, type ClubEvent, type ClubMember } from "@/lib/types";
@@ -22,7 +22,9 @@ export default async function ManageEventPage({
 }: PageProps<"/beheer/evenementen/[id]">) {
   const { id } = await params;
   const { tab, weergave } = await searchParams;
-  const profile = await requireOrganiser();
+  const profile = await requireEventOrganiser(id);
+  // Only general admins choose event admins and delete events.
+  const general = isOrganiser(profile);
   const me = await getCurrentMember();
   const supabase = await createClient();
 
@@ -101,8 +103,9 @@ export default async function ManageEventPage({
           manage
           registeredByNames={profileName}
           paidAt={paidAt}
+          assignAdmins={general}
         />
-        <RegisterCard event={event} profile={profile} me={me} members={members} />
+        <RegisterCard event={event} profile={profile} me={me} members={members} organiser />
       </div>
 
       <h2 className="mb-2 text-lg font-semibold">Gegevens</h2>
@@ -114,15 +117,17 @@ export default async function ManageEventPage({
         </ActionForm>
       </Card>
 
-      <ActionForm action={deleteEvent}>
-        <input type="hidden" name="event_id" value={event.id} />
-        <SubmitButton
-          variant="danger"
-          confirm="Dit evenement en alle inschrijvingen verwijderen? Dit kan niet ongedaan gemaakt worden."
-        >
-          Evenement verwijderen
-        </SubmitButton>
-      </ActionForm>
+      {general && (
+        <ActionForm action={deleteEvent}>
+          <input type="hidden" name="event_id" value={event.id} />
+          <SubmitButton
+            variant="danger"
+            confirm="Dit evenement en alle inschrijvingen verwijderen? Dit kan niet ongedaan gemaakt worden."
+          >
+            Evenement verwijderen
+          </SubmitButton>
+        </ActionForm>
+      )}
     </>
   );
 }

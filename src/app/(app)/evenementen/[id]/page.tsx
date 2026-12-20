@@ -3,11 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RegisterCard, RegistrationOverview } from "@/components/event-registrations";
 import { EventPlanningPanel, EventTabs, loadPlanning } from "@/components/event-planning";
-import {
-  getCurrentMember,
-  isOrganiser,
-  requireApprovedProfile,
-} from "@/lib/auth";
+import { canManageEvent, getCurrentMember, requireApprovedProfile } from "@/lib/auth";
 import {
   formatDateTime,
   isRegistrationOpen,
@@ -40,7 +36,8 @@ export default async function EventPage({
   ]);
   if (!data) notFound();
 
-  const organiser = isOrganiser(profile);
+  // General admins, and the admins of this event.
+  const organiser = await canManageEvent(profile, id);
   const showPlanningTab = organiser || planning?.released_at != null;
   // Once the planning is released it is what most members come for, so it
   // opens first. Before that (organisers only) registrations stay the default.
@@ -68,7 +65,7 @@ export default async function EventPage({
   const members = (memberRows ?? []) as ClubMember[];
   const open = isRegistrationOpen(event);
   // Admins keep registering members after the deadline.
-  const canRegister = open || isOrganiser(profile);
+  const canRegister = open || organiser;
   const mine = me && event.registrations.find((r) => r.member_id === me.id);
   const myReserves = me
     ? SPORTS.map((sport) => ({ sport, place: reservePlace(event, sport, me.id) })).filter(
@@ -93,7 +90,7 @@ export default async function EventPage({
             ? "De inschrijvingen zijn afgesloten. Wie nu nog inschrijft voor tennis of padel, komt op de reservelijst."
             : open
             ? `Inschrijven kan tot ${formatDateTime(registrationClosesAt(event).toISOString())}.`
-            : isOrganiser(profile)
+            : organiser
               ? "De inschrijvingen zijn gesloten. Als beheerder kan je nog leden inschrijven."
               : "De inschrijvingen zijn gesloten."}
         </p>
@@ -145,7 +142,9 @@ export default async function EventPage({
 
       {activeTab === "inschrijven" ? (
         <div className="space-y-4">
-          {canRegister && <RegisterCard event={event} profile={profile} me={me} members={members} />}
+          {canRegister && (
+            <RegisterCard event={event} profile={profile} me={me} members={members} organiser={organiser} />
+          )}
           <RegistrationOverview event={event} me={me} />
         </div>
       ) : (

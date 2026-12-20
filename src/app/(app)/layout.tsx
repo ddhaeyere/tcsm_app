@@ -1,10 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { isOrganiser, requireApprovedProfile } from "@/lib/auth";
+import { managesAnything, requireApprovedProfile } from "@/lib/auth";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const profile = await requireApprovedProfile();
+  const showBeheer = await managesAnything(profile);
 
   return (
     <>
@@ -16,7 +17,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <Link href="/" className="hover:underline">
             Evenementen
           </Link>
-          {isOrganiser(profile) && (
+          {showBeheer && (
             <Link href="/beheer" className="hover:underline">
               Beheer
             </Link>

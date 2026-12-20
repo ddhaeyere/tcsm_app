@@ -5,7 +5,6 @@ import {
   type TableRegistration,
 } from "@/components/registration-table";
 import { Card } from "@/components/ui";
-import { isOrganiser } from "@/lib/auth";
 import { sportLabel } from "@/lib/format";
 import {
   eaters,
@@ -18,19 +17,21 @@ import {
 import type { ClubEvent, ClubMember, Profile, Registration, Sport } from "@/lib/types";
 
 // The registration form: yourself first, then any other member. Members
-// someone else registered are left out, unless you are an organiser.
+// someone else registered are left out, unless you manage the event.
 export function RegisterCard({
   event,
   profile,
   me,
   members,
+  organiser,
 }: {
   event: ClubEvent;
   profile: Profile;
   me: ClubMember | null;
   members: ClubMember[];
+  // A general admin or an admin of this event.
+  organiser: boolean;
 }) {
-  const organiser = isOrganiser(profile);
   const current: Record<string, CurrentChoice> = {};
   for (const r of event.registrations) {
     if (organiser || r.registered_by === profile.id || r.member_id === me?.id)
@@ -95,6 +96,7 @@ export function RegistrationOverview({
   manage = false,
   registeredByNames,
   paidAt,
+  assignAdmins = false,
 }: {
   event: ClubEvent;
   me: ClubMember | null;
@@ -103,6 +105,9 @@ export function RegistrationOverview({
   registeredByNames?: Map<string, string>;
   // When each registration was marked as paid, by registration id (manage only).
   paidAt?: Map<string, string>;
+  // General admins (manage only): a checkbox per registration to make the
+  // member admin of this event.
+  assignAdmins?: boolean;
 }) {
   const position = (list: Registration[]) => new Map(list.map((r, i) => [r.id, i + 1]));
   const tennis = sportLists(event, "tennis");
@@ -140,6 +145,7 @@ export function RegistrationOverview({
     registered_by_name:
       manage && r.registered_by ? (registeredByNames?.get(r.registered_by) ?? null) : null,
     paid_at: manage ? (paidAt?.get(r.id) ?? null) : null,
+    event_admin: r.event_admin,
   }));
 
   const sportCount = (sport: Sport, lists: { players: Registration[]; reserves: Registration[] }) => {
@@ -165,7 +171,13 @@ export function RegistrationOverview({
         Wie doet er mee?{" "}
         <span className="font-normal text-stone-500">({event.registrations.length})</span>
       </h2>
-      <RegistrationTable eventId={event.id} registrations={rows} parts={parts} manage={manage} />
+      <RegistrationTable
+        eventId={event.id}
+        registrations={rows}
+        parts={parts}
+        manage={manage}
+        assignAdmins={manage && assignAdmins}
+      />
     </Card>
   );
 }

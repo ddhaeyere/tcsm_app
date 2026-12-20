@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/components/forms";
-import { requireOrganiser } from "@/lib/auth";
+import { requireEventOrganiser, requireOrganiser } from "@/lib/auth";
 import { brusselsInputToIso } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
@@ -96,8 +96,8 @@ export async function createEvent(_: ActionState, formData: FormData): Promise<A
 }
 
 export async function updateEvent(_: ActionState, formData: FormData): Promise<ActionState> {
-  await requireOrganiser();
   const eventId = String(formData.get("event_id"));
+  await requireEventOrganiser(eventId);
   const fields = readEventFields(formData);
   if (typeof fields === "string") return { error: fields };
 
@@ -139,7 +139,7 @@ export async function setRegistrationsClosed(input: {
   eventId: string;
   closed: boolean;
 }): Promise<ActionState> {
-  await requireOrganiser();
+  await requireEventOrganiser(input.eventId);
   const supabase = await createClient();
   const { error } = await supabase
     .from("events")
@@ -160,7 +160,7 @@ export async function setEventHidden(input: {
   eventId: string;
   hidden: boolean;
 }): Promise<ActionState> {
-  await requireOrganiser();
+  await requireEventOrganiser(input.eventId);
   const supabase = await createClient();
   const { error } = await supabase
     .from("events")

@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   adminDeleteRegistration,
+  adminSetEventAdmin,
   adminSetRegistrationPaid,
   adminUpdateRegistration,
 } from "@/app/actions/registrations";
@@ -32,6 +33,8 @@ export interface TableRegistration {
   // When an organiser marked the registration as paid; null when not paid
   // (and always null for members).
   paid_at: string | null;
+  // This member manages the event as admin.
+  event_admin: boolean;
 }
 
 export interface TablePart {
@@ -44,17 +47,20 @@ export interface TablePart {
 // Everyone registered for an event in one table: sortable by name or per
 // part (in order of registration) or by date of registration, with a search on name. Organisers also
 // get a pencil to change the parts and a bin to remove the registration;
-// both ask to confirm, and a checkbox to mark who paid.
+// both ask to confirm, and a checkbox to mark who paid. General admins
+// (assignAdmins) also get a checkbox to make a member admin of the event.
 export function RegistrationTable({
   eventId,
   registrations,
   parts,
   manage = false,
+  assignAdmins = false,
 }: {
   eventId: string;
   registrations: TableRegistration[];
   parts: TablePart[];
   manage?: boolean;
+  assignAdmins?: boolean;
 }) {
   const [editing, setEditing] = useState<TableRegistration | null>(null);
   const [deleting, setDeleting] = useState<TableRegistration | null>(null);
@@ -155,6 +161,11 @@ export function RegistrationTable({
                 ))}
                 {manage && header("paid", "Betaald", `${paidCount}/${registrations.length}`)}
                 {header("date", "Ingeschreven")}
+                {assignAdmins && (
+                  <th className="px-1 py-2 text-center font-medium">
+                    <span title="Beheerder van dit evenement">Beheerder</span>
+                  </th>
+                )}
                 {manage && (
                   <th className="py-2 pl-2">
                     <span className="sr-only">Acties</span>
@@ -178,6 +189,9 @@ export function RegistrationTable({
                           </span>
                         ))}
                       </span>
+                    )}
+                    {r.event_admin && (
+                      <span className="block text-xs font-medium text-club-700">beheerder</span>
                     )}
                     {manage && r.registered_by_name && (
                       <span className="block text-xs text-stone-500">
@@ -204,6 +218,15 @@ export function RegistrationTable({
                   <td className="px-1 py-2 text-center">
                     <RegisteredAt iso={r.registered_at} />
                   </td>
+                  {assignAdmins && (
+                    <td className="px-1 py-2 text-center">
+                      <EventAdminToggle
+                        eventId={eventId}
+                        registration={r}
+                        onError={(message) => setNotice(message)}
+                      />
+                    </td>
+                  )}
                   {manage && (
                     <td className="py-2 pl-2">
                       <div className="flex flex-col items-end sm:flex-row sm:justify-end">
@@ -233,7 +256,7 @@ export function RegistrationTable({
               ))}
               {shown.length === 0 && (
                 <tr>
-                  <td colSpan={parts.length + (manage ? 4 : 2)} className="py-3 text-stone-600">
+                  <td colSpan={parts.length + (manage ? 4 : 2) + (assignAdmins ? 1 : 0)} className="py-3 text-stone-600">
                     Niemand gevonden.
                   </td>
                 </tr>
@@ -312,6 +335,47 @@ function PaidToggle({
       onChange={(e) => toggle(e.target.checked)}
       aria-label={`${r.full_name} heeft betaald`}
       title={paid ? `Betaald${since}` : "Nog niet betaald"}
+      className="size-5 cursor-pointer accent-club-700 disabled:opacity-60"
+    />
+  );
+}
+
+// Makes the member admin of this event, or takes it away. Saves right away;
+// on failure it goes back and says why.
+function EventAdminToggle({
+  eventId,
+  registration: r,
+  onError,
+}: {
+  eventId: string;
+  registration: TableRegistration;
+  onError: (message: string) => void;
+}) {
+  const [admin, setAdmin] = useState(r.event_admin);
+  const [snapshot, setSnapshot] = useState(r.event_admin);
+  if (snapshot !== r.event_admin) {
+    setSnapshot(r.event_admin);
+    setAdmin(r.event_admin);
+  }
+  const [pending, startTransition] = useTransition();
+  const toggle = (value: boolean) => {
+    setAdmin(value);
+    startTransition(async () => {
+      const result = await adminSetEventAdmin({ eventId, registrationId: r.id, admin: value });
+      if (result.error) {
+        setAdmin(!value);
+        onError(`Beheerder ${r.full_name} niet opgeslagen: ${result.error}`);
+      }
+    });
+  };
+  return (
+    <input
+      type="checkbox"
+      checked={admin}
+      disabled={pending}
+      onChange={(e) => toggle(e.target.checked)}
+      aria-label={`${r.full_name} is beheerder van dit evenement`}
+      title={admin ? "Beheerder van dit evenement" : "Geen beheerder"}
       className="size-5 cursor-pointer accent-club-700 disabled:opacity-60"
     />
   );
