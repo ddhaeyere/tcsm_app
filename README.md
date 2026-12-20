@@ -35,6 +35,10 @@ screen. Plan and decisions: [TCSM club app plan](https://claude.ai/code/artifact
   plays whom per slot and court. Only organisers see the planning until they
   release it; then every member sees it read only (enforced by row level
   security too).
+- **Scores**: under each court. Matches are often played on time, so a score
+  does not have to be complete (6-4 0-3 is fine): a double has two sets and a
+  super tiebreak, a single three sets. A winner is always ticked; when someone
+  won two sets it is ticked already.
 - **Motivation**: the event list shows how many players and who already joined.
 - **Past events** stay in the list under "Voorbije evenementen", so members can
   still look at the planning and fill in scores, until an organiser ticks
