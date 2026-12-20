@@ -3,12 +3,14 @@
 import { useState, useTransition } from "react";
 import { saveMatchScore } from "@/app/actions/planning";
 import {
+  clearWinner,
   isDoubles,
   matchWinner,
   scoreError,
   scoreLabel,
   type GamePair,
   type MatchScore,
+  type Side,
 } from "@/lib/score";
 import type { PlanningMatch } from "@/lib/types";
 
@@ -19,21 +21,23 @@ const CELL =
 
 type Cells = [[string, string, string], [string, string, string]];
 
+// Puts a saved score in the three columns of the form: Set 1, Set 2 and the
+// super tiebreak (doubles) or Set 3 (singles). An older score on time goes
+// in Set 1.
 function toCells(score: MatchScore | null | undefined): Cells {
   const cells: Cells = [
     ["", "", ""],
     ["", "", ""],
   ];
+  const put = (i: number, [a, b]: GamePair) => {
+    cells[0][i] = String(a);
+    cells[1][i] = String(b);
+  };
   if (score?.format === "sets") {
-    const columns: GamePair[] = [...score.sets];
-    if (score.super_tiebreak) columns[2] = score.super_tiebreak;
-    columns.slice(0, 3).forEach(([a, b], i) => {
-      cells[0][i] = String(a);
-      cells[1][i] = String(b);
-    });
+    score.sets.slice(0, 3).forEach((set, i) => put(i, set));
+    if (score.super_tiebreak) put(2, score.super_tiebreak);
   } else if (score?.format === "time") {
-    cells[0][0] = String(score.games[0]);
-    cells[1][0] = String(score.games[1]);
+    put(0, score.games);
   }
   return cells;
 }
@@ -48,9 +52,23 @@ function column(cells: Cells, i: number, label: string): GamePair | null | strin
   return [Number(a), Number(b)];
 }
 
+// The form as a score: the sets that are filled in (in order) and, for a
+// double, the super tiebreak. An error when a column is half filled in.
+function readCells(cells: Cells, doubles: boolean): { sets: GamePair[]; tb: GamePair | null } | string {
+  const labels = ["Set 1", "Set 2", doubles ? "Supertiebreak" : "Set 3"];
+  const cols = labels.map((label, i) => column(cells, i, label));
+  const wrong = cols.find((c): c is string => typeof c === "string");
+  if (wrong) return wrong;
+  const filled = cols as (GamePair | null)[];
+  const sets = (doubles ? filled.slice(0, 2) : filled).filter((c): c is GamePair => c !== null);
+  return { sets, tb: doubles ? filled[2] : null };
+}
+
 // Under a court: the score of the match, and for who may fill it in a
-// button that opens a small form. Doubles play two sets and maybe a super
-// tiebreak; singles choose between sets (at most three) and on time.
+// button that opens a small form. Doubles have two sets and a super
+// tiebreak, singles three sets; nothing has to be complete (matches are
+// often played on time), but a winner has to be chosen. When someone won two
+// sets the winner is ticked already.
 export function MatchScoreBox({
   eventId,
   match,
@@ -66,14 +84,20 @@ export function MatchScoreBox({
   const doubles = isDoubles(match);
   const score = match.score ?? null;
   const [editing, setEditing] = useState(false);
-  const [format, setFormat] = useState<"sets" | "time">(score?.format ?? "sets");
   const [cells, setCells] = useState<Cells>(() => toCells(score));
+  // The winner ticked in the form; null until someone ticks one (then the
+  // winner that follows from the score, if any, is shown ticked).
+  const [picked, setPicked] = useState<Side | null>(score?.winner ?? null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const read = readCells(cells, doubles);
+  const suggested = typeof read === "string" ? null : clearWinner(read.sets, read.tb);
+  const winner = picked ?? suggested;
+
   const open = () => {
-    setFormat(score?.format ?? "sets");
     setCells(toCells(score));
+    setPicked(score?.winner ?? null);
     setError(null);
     setEditing(true);
   };
@@ -92,24 +116,10 @@ export function MatchScoreBox({
     });
 
   const save = () => {
-    let next: MatchScore;
-    if (format === "time") {
-      const games = column(cells, 0, "Games");
-      if (typeof games === "string") return setError(games);
-      if (!games) return setError("Vul voor beide spelers het aantal games in.");
-      next = { format: "time", games };
-    } else {
-      const cols = [0, 1, 2].map((i) =>
-        column(cells, i, i === 2 && doubles ? "Supertiebreak" : `Set ${i + 1}`),
-      );
-      const wrong = cols.find((c): c is string => typeof c === "string");
-      if (wrong) return setError(wrong);
-      const [s1, s2, third] = cols as (GamePair | null)[];
-      if (!s1 || !s2) return setError("Vul minstens twee sets in.");
-      next = doubles
-        ? { format: "sets", sets: [s1, s2], super_tiebreak: third }
-        : { format: "sets", sets: third ? [s1, s2, third] : [s1, s2], super_tiebreak: null };
-    }
+    if (typeof read === "string") return setError(read);
+    if (read.sets.length === 0 && !read.tb) return setError("Vul minstens één set in.");
+    if (!winner) return setError("Duid de winnaar aan: dat volgt niet vanzelf uit de score.");
+    const next: MatchScore = { format: "sets", sets: read.sets, super_tiebreak: read.tb, winner };
     const wrong = scoreError(next, doubles);
     if (wrong) return setError(wrong);
     setError(null);
@@ -118,13 +128,13 @@ export function MatchScoreBox({
 
   if (!editing) {
     if (!score && !canEdit) return null;
-    const winner = matchWinner(score);
+    const shown = matchWinner(score);
     return (
       <div className="flex items-center justify-between gap-2 border-t border-black/10 px-2 py-1.5">
         {score ? (
           <span className="text-sm font-semibold tabular-nums text-stone-900">
             {scoreLabel(score)}
-            {winner === "draw" && <span className="ml-1 font-normal text-stone-500">gelijk</span>}
+            {shown === "draw" && <span className="ml-1 font-normal text-stone-500">gelijk</span>}
           </span>
         ) : (
           <span className="text-xs text-stone-500">Nog geen score</span>
@@ -142,8 +152,7 @@ export function MatchScoreBox({
     );
   }
 
-  const headers =
-    format === "time" ? ["Games"] : ["Set 1", "Set 2", doubles ? "Supertiebreak" : "Set 3"];
+  const headers = ["Set 1", "Set 2", doubles ? "STB" : "Set 3"];
   const setCell = (row: 0 | 1, i: number, value: string) => {
     const digits = value.replace(/\D/g, "").slice(0, 2);
     setCells((all) => {
@@ -156,64 +165,58 @@ export function MatchScoreBox({
 
   return (
     <div className="space-y-2 border-t border-black/10 bg-white/80 px-2 py-2">
-      {!doubles && (
-        <div className="flex gap-1 rounded-lg bg-stone-100 p-0.5 text-xs font-semibold" role="radiogroup">
-          {(
-            [
-              ["sets", "Twee winnende sets"],
-              ["time", "Op tijd"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="radio"
-              aria-checked={format === key}
-              onClick={() => {
-                setFormat(key);
-                setError(null);
-              }}
-              className={`flex-1 rounded-md px-2 py-1 ${format === key ? "bg-white text-club-800 shadow-sm" : "text-stone-600"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
       <table className="w-full text-sm">
         <thead>
           <tr className="text-[11px] text-stone-500">
-            <th className="text-left font-normal">
-              {format === "time" ? "Games tot de tijd om is" : doubles ? "Supertiebreak enkel bij 1-1" : "Set 3 enkel bij 1-1"}
-            </th>
+            <th className="text-left font-normal">Niet alles hoeft ingevuld</th>
             {headers.map((h) => (
-              <th key={h} className="px-0.5 font-normal">
-                {h === "Supertiebreak" ? "STB" : h}
+              <th key={h} className="px-0.5 font-normal" title={h === "STB" ? "Supertiebreak" : undefined}>
+                {h}
               </th>
             ))}
+            <th className="px-0.5 font-normal">Winnaar</th>
           </tr>
         </thead>
         <tbody>
-          {([0, 1] as const).map((row) => (
-            <tr key={row}>
-              <td className="max-w-0 truncate pr-1 text-stone-800">{names[row]}</td>
-              {headers.map((h, i) => (
-                <td key={h} className="px-0.5 py-0.5 text-center">
+          {([0, 1] as const).map((row) => {
+            const side: Side = row === 0 ? "a" : "b";
+            return (
+              <tr key={row}>
+                <td className="max-w-0 truncate pr-1 text-stone-800">{names[row]}</td>
+                {headers.map((h, i) => (
+                  <td key={h} className="px-0.5 py-0.5 text-center">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      aria-label={`${names[row]}, ${h === "STB" ? "supertiebreak" : h}`}
+                      value={cells[row][i]}
+                      onChange={(e) => setCell(row, i, e.target.value)}
+                      className={CELL}
+                    />
+                  </td>
+                ))}
+                <td className="px-0.5 py-0.5 text-center">
                   <input
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    aria-label={`${names[row]}, ${h}`}
-                    value={cells[row][i]}
-                    onChange={(e) => setCell(row, i, e.target.value)}
-                    className={CELL}
+                    type="radio"
+                    name={`winnaar-${match.sport}-${match.slot}-${match.court}`}
+                    aria-label={`${names[row]} won`}
+                    checked={winner === side}
+                    onChange={() => {
+                      setPicked(side);
+                      setError(null);
+                    }}
+                    className="h-5 w-5 accent-club-700"
                   />
                 </td>
-              ))}
-            </tr>
-          ))}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
+      {!winner && !error && (
+        <p className="text-xs text-stone-500">Duid aan wie gewonnen heeft.</p>
+      )}
       {error && (
         <p role="alert" className="text-xs text-red-700">
           {error}
