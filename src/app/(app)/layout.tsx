@@ -17,6 +17,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <Link href="/" className="hover:underline">
             Evenementen
           </Link>
+          <Link href="/stats" className="hover:underline">
+            Stats
+          </Link>
           {showBeheer && (
             <Link href="/beheer" className="hover:underline">
               Beheer
